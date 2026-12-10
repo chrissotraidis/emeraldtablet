@@ -85,7 +85,7 @@ flowchart LR
 
 Akhenaten is pinned at
 `38cb947ead3895408ea32f74fda6e37921a42bd3`. The Apple work is maintained as
-20 ordered patches under [`patches/akhenaten/`](../patches/akhenaten/), rather
+21 ordered patches under [`patches/akhenaten/`](../patches/akhenaten/), rather
 than as an opaque edited engine checkout. Run the safety gate before every
 commit or package:
 
@@ -115,8 +115,8 @@ gates are in the [release checklist](RELEASE_CHECKLIST.md).
   the ordered queue against another upstream revision without changing the
   pinned checkout.
 
-The expanded hermetic suite reports `195 passed, 2 failed`. The two failures
-are documented upstream timing-sensitive kingdom-favour tests, and all three
+The expanded hermetic suite reports `196 passed, 2 failed`. The two failures
+are documented upstream timing-sensitive kingdom-favour tests, and all four
 downstream synthetic regression tests pass. Build, install, process, render,
 gameplay, input, audio, save, and lifecycle evidence are tracked separately in
 [STATE.md](../STATE.md) and [`docs/validation/`](validation/).

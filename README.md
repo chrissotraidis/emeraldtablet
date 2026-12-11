@@ -59,8 +59,8 @@ or [GOG](https://www.gog.com/en/game/pharaoh_cleopatra). *Pharaoh: A New Era* is
 a different game and its files don't work. The installation folder must contain
 at least `campaign.txt` and `Data/`.
 
-1. Download `EmeraldTablet-0.1.1-preview.3-unsigned.ipa` from
-   [0.1.1 Preview 3](https://github.com/chrissotraidis/emeraldtablet/releases/tag/v0.1.1-preview.3)
+1. Download `EmeraldTablet-0.1.1-preview.4-unsigned.ipa` from
+   [0.1.1 Preview 4](https://github.com/chrissotraidis/emeraldtablet/releases/tag/v0.1.1-preview.4)
    and check it against the SHA-256 file beside it.
 2. Install it with AltStore Classic, SideStore or Sideloadly, signed with your
    own Apple ID. AltStore PAL can't install it.

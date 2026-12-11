@@ -46,6 +46,40 @@ and iPad mini / 11-inch / 13-inch on iOS 18.5 and 26.5. About 57 GiB free.
 - 2026-08-15: the windowed desktop game was stopped and extra Simulator windows
   shut down; only one iPad mini Simulator remains for G5 work.
 
+### 2026-12-10 -- patch 0021 victory dialog and mission-won progression (#7)
+
+- Issue #7 reported getting stuck on the first mission (Nubt) after winning and
+  clicking Proceed.
+- Root cause has three parts in Akhenaten's victory scripts:
+  1. `victory_dialog_btn_accept()` in `src/scripts/ui_victory_dialog.js` only
+     called `ui.window_city_show()` instead of transitioning directly to
+     `mission_end_show(...)`. That forced waiting for a future `advance_day()`
+     `victory_check()` tick, which never runs while paused (including after
+     pausing or backgrounding on iPad) and can fail if a win condition dips
+     before the next day.
+  2. `window_mission_won` in `src/scripts/ui_mission_end_window.js` displayed a
+     non-interactive "Right-click to continue" label and only advanced on
+     `go_back` (right-click / Escape / double-tap / long-press), so single taps
+     or left-clicks with touch or Apple Pencil did nothing.
+  3. `mission_end_show()` checked `scenario.hide_won_screen`, which is not
+     bound from `g_scenario.meta.hide_won_screen`, leaving Nubt and Thinis's
+     `hide_won_screen: true` config unread.
+- Patch `0021-victory-dialog-mission-proceed.patch` makes Proceed on
+  `window_victory_dialog` call `mission_end_show(...)` directly (with a
+  double-trigger guard while preserving Continue governing for 2/5 years),
+  replaces `window_mission_won`'s continue hint with a clickable "Click to
+  continue" `large_button` and left-click/tap advance handler (while keeping
+  `go_back` working), honors `cfg.hide_won_screen`, and adds synthetic
+  regression `tests/185_victory_dialog_proceed.js`.
+- Verified: clean ordered reconstruction of patches `0001`-`0021` (including
+  idempotent re-apply), `scripts/check-repo-safety.sh`, `scripts/build-macos.sh`
+  + `scripts/audit-macos-app.sh`, and `scripts/run-macos-hermetic.sh` (`196
+  passed, 2 failed`, with all four downstream regressions including `185` plus
+  `03_mission_won_window` and `15_victory_dialog_window` passing; only the two
+  documented upstream kingdom-favour tests `109` and `126` failed). Physical
+  iPad/Pencil playthrough confirmation of Nubt -> Thinis remains a G8 human
+  gate.
+
 ### 2026-08-24 — public-source release preparation
 
 - Patch 0017's physical acceptance is recorded, public compatibility claims are

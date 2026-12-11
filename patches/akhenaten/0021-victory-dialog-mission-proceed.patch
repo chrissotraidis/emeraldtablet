@@ -1,0 +1,267 @@
+From 0000000000000000000000000000000000000021 Mon Sep 17 00:00:00 2001
+Subject: [PATCH 0021] Advance directly from victory dialog and allow tap/click on mission won screen
+
+Purpose: Fix Issue #7 ("Mission not proceeding") where winning the first mission
+could leave a player stuck after clicking Proceed. Previously, clicking Proceed
+on window_victory_dialog returned to window_city and relied on a future
+advance_day() victory_check() tick (which never runs while paused, e.g. after
+pausing or backgrounding on iPad, and can fail if a win condition dips before
+the next day). Second, window_mission_won only responded to go_back
+(right-click / Escape / double-tap / long-press) and displayed a non-interactive
+"Right-click to continue" label, so tapping or left-clicking with a finger or
+Apple Pencil did nothing. Third, mission configs such as Nubt and Thinis set
+hide_won_screen: true, which was unread because scenario.hide_won_screen is not
+bound to JS.
+Affected platforms: All Akhenaten platforms (iOS, iPadOS, macOS).
+Upstream status: Candidate to upstream; generic script fix with a synthetic
+regression test and no proprietary game data.
+Tests: 185_victory_dialog_proceed exercises paused Nubt victory -> Proceed click
+-> window_mission_won -> button click and surface tap -> Thinis briefing
+(campaign_mission_rank 0 -> 1), plus rank >= 2 continue-governing preservation.
+Reason: Upstream victory dialog returned to window_city instead of transitioning
+directly to mission_end_show, and window_mission_won had no left-click/tap
+advance path for touch and Apple Pencil users.
+
+diff --git a/src/scripts/ui_mission_end_window.js b/src/scripts/ui_mission_end_window.js
+index 9a5af003b..c6fc6a691 100644
+--- a/src/scripts/ui_mission_end_window.js
++++ b/src/scripts/ui_mission_end_window.js
+@@ -2,6 +2,18 @@ log_info("akhenaten: ui mission end window started")
+ 
+ var MISSION_END_STATE_WON = 0
+ var MISSION_END_STATE_LOST = 1
++var mission_won_advancing = false
++
++function window_mission_won_continue() {
++    if (mission_won_advancing) {
++        return
++    }
++    mission_won_advancing = true
++    __mouse_reset_up_state()
++    __game_sound.music_stop()
++    __game_sound.speech_stop()
++    mission_end_advance_to_next_mission()
++}
+ 
+ var MISSION_WON_DIFFICULTY_KEYS = [
+     "#difficulty_very_easy",
+@@ -39,7 +51,7 @@ window_mission_won {
+         difficulty_line     : text({pos:[0, 340], size:[px(38), 20], align:"center", text:"", font: FONT_NORMAL_BLACK_ON_LIGHT })
+         score_line          : text({pos:[0, 360], size:[px(38), 20], align:"center", text:"", font: FONT_NORMAL_BLACK_ON_LIGHT })
+         compare_line        : text({pos:[32, 388], size:[px(34), -1], multiline:true, wrap:px(34), align:"center", text:"", font: FONT_NORMAL_BLACK_ON_LIGHT })
+-        continue_hint       : text({margin:{left:0, bottom:-40}, size:[px(38), 20], align:"center", text:{group:13, id:1}, font: FONT_NORMAL_BLACK_ON_LIGHT })
++        continue_hint       : large_button({margin:{centerx:-160, bottom:-40}, size:[320, 20], text:{group:13, id:0}, font: FONT_NORMAL_BLACK_ON_DARK, onclick: window_mission_won_continue })
+     }
+ }
+ 
+@@ -124,6 +136,7 @@ function mission_won_compare_text(scenario_id, new_score) {
+ [es=(window_mission_won, init)]
+ function window_mission_won_on_init(window) {
+     __log_marker("window_show:window_mission_won")
++    mission_won_advancing = false
+     var is_custom = scenario.scmode != e_scenario_normal
+ 
+     window.splash.image = mission_end_splash_tid(is_custom ? 2 : 0)
+@@ -165,11 +178,16 @@ function window_mission_won_on_init(window) {
+     window.compare_line.text = mission_won_compare_text(scenario.campaign_scenario_id, score)
+ }
+ 
++[es=(window_mission_won, ui_handle_mouse)]
++function window_mission_won_on_mouse(window) {
++    if (__mouse.left.went_up) {
++        window_mission_won_continue()
++    }
++}
++
+ [es=(window_mission_won, go_back)]
+ function window_mission_won_on_go_back(window) {
+-    __game_sound.music_stop()
+-    __game_sound.speech_stop()
+-    mission_end_advance_to_next_mission()
++    window_mission_won_continue()
+ }
+ 
+ [es=(window_mission_lost, init)]
+@@ -251,7 +269,8 @@ function mission_end_show(state) {
+         return
+     }
+ 
+-    if (scenario.hide_won_screen) {
++    var cfg = get_mission_config(scenario.campaign_scenario_id)
++    if (scenario.hide_won_screen || (cfg && cfg.hide_won_screen)) {
+         mission_end_open_won_dialog()
+         return
+     }
+diff --git a/src/scripts/ui_victory_dialog.js b/src/scripts/ui_victory_dialog.js
+index 6d2f337b4..1f4404ca9 100644
+--- a/src/scripts/ui_victory_dialog.js
++++ b/src/scripts/ui_victory_dialog.js
+@@ -1,6 +1,25 @@
+ log_info("akhenaten: ui victory dialog started")
+ 
++var victory_dialog_proceeding = false
++
+ function victory_dialog_btn_accept() {
++    if (victory_dialog_proceeding) {
++        return
++    }
++    if (city.victory.state == 1) {
++        victory_dialog_proceeding = true
++        city.mission.victory_message_shown = true
++        city.victory.force_win = false
++        mission_end_show(0)
++        return
++    }
++    if (city.victory.state == -1) {
++        victory_dialog_proceeding = true
++        city.mission.fired_message_shown = true
++        city.victory.force_lost = false
++        mission_end_show(1)
++        return
++    }
+     ui.window_city_show()
+ }
+ 
+@@ -22,6 +41,7 @@ function victory_dialog_continue_5() {
+ [es=(window_victory_dialog, init)]
+ function window_victory_dialog_on_init(window) {
+     __log_marker("window_show:window_victory_dialog")
++    victory_dialog_proceeding = false
+     var rank = scenario.campaign_mission_rank
+     var is_custom = scenario.scmode != e_scenario_normal
+     var won = city.victory.state == 1
+diff --git a/tests/185_victory_dialog_proceed.js b/tests/185_victory_dialog_proceed.js
+new file mode 100644
+index 000000000..2bdcc524c
+--- /dev/null
++++ b/tests/185_victory_dialog_proceed.js
+@@ -0,0 +1,129 @@
++// Regression test for mission victory progression (Issue #7):
++// 1. Clicking Proceed (btn_accept) on window_victory_dialog must advance
++//    directly to window_mission_won even when the simulation is paused.
++// 2. Left-clicking / tapping window_mission_won (either on its continue button
++//    or on the dialog surface) must advance to the next mission briefing
++//    instead of requiring a right-click.
++// 3. Continuing to govern (btn_continue_2 on rank >= 2) must still return to
++//    the city without ending the mission.
++
++var __test185_ok = false
++
++function run_test() {
++    test_reload_city_session("data/default.map")
++
++    // Case 1: Mission 0 (Nubt) victory while paused -> click Proceed -> click Continue button.
++    scenario.scmode = e_scenario_normal
++    scenario.campaign_scenario_id = 0
++    scenario.campaign_mission_rank = 0
++    scenario.has_won = 0
++    city.mission.victory_message_shown = false
++    city.victory.force_win = true
++    city.victory.state = 1
++    game.paused = true
++
++    city_victory_handle_outcome()
++    __test_pump_frames(5)
++    if (!__ui_window_is("window_victory_dialog")) {
++        __log_info_native("[test:185] FAIL: expected window_victory_dialog after victory outcome")
++        __test_signal_ready()
++        return
++    }
++
++    // Center of btn_accept in window_victory_dialog:
++    // dialog pos = [(sw(0) - px(34))/2, (sh(0) - px(15))/2] = [(w - 544)/2, (h - 240)/2]
++    // btn_accept pos = [32, 112], size = [480, 20]
++    var vd_x = ((screen.width - 544) / 2) | 0
++    var vd_y = ((screen.height - 240) / 2) | 0
++    __test_mouse_click(vd_x + 32 + 240, vd_y + 112 + 10)
++    __test_pump_frames(5)
++
++    if (!__ui_window_is("window_mission_won")) {
++        __log_info_native("[test:185] FAIL: clicking Proceed while paused did not open window_mission_won")
++        __test_signal_ready()
++        return
++    }
++
++    // Center of continue_hint button in window_mission_won:
++    // dialog pos = [(w - 608)/2, (h - 448)/2], margin centerx=-160, bottom=-40, size=[320, 20]
++    var mw_x = ((screen.width - 608) / 2) | 0
++    var mw_y = ((screen.height - 448) / 2) | 0
++    __test_mouse_click(mw_x + 304, mw_y + 448 - 40 + 10)
++    __test_pump_frames(10)
++
++    if (!__ui_window_is("mission_briefing_window")) {
++        __log_info_native("[test:185] FAIL: clicking continue button on window_mission_won did not open mission_briefing_window")
++        __test_signal_ready()
++        return
++    }
++    if (scenario.campaign_mission_rank != 1) {
++        __log_info_native("[test:185] FAIL: expected campaign_mission_rank=1 after Nubt win, got " + scenario.campaign_mission_rank)
++        __test_signal_ready()
++        return
++    }
++    if (game.mission_briefing_scenario_id != 1) {
++        __log_info_native("[test:185] FAIL: expected next mission briefing id=1 (Thinis), got " + game.mission_briefing_scenario_id)
++        __test_signal_ready()
++        return
++    }
++
++    // Case 2: Tapping anywhere on window_mission_won also advances.
++    scenario.scmode = e_scenario_normal
++    scenario.campaign_scenario_id = 0
++    scenario.campaign_mission_rank = 0
++    emit event_show_window { id: "window_mission_won" }
++    __test_pump_frames(5)
++    if (!__ui_window_is("window_mission_won")) {
++        __log_info_native("[test:185] FAIL: could not reopen window_mission_won for surface-tap check")
++        __test_signal_ready()
++        return
++    }
++    __test_mouse_click((screen.width / 2) | 0, (screen.height / 2) | 0)
++    __test_pump_frames(10)
++    if (!__ui_window_is("mission_briefing_window")) {
++        __log_info_native("[test:185] FAIL: tapping window_mission_won surface did not advance")
++        __test_signal_ready()
++        return
++    }
++
++    // Case 3: Rank >= 2 "Continue governing for 2 more years" still returns to window_city.
++    test_reload_city_session("data/default.map")
++    scenario.scmode = e_scenario_normal
++    scenario.campaign_scenario_id = 2
++    scenario.campaign_mission_rank = 2
++    scenario.has_won = 0
++    scenario.continue_months_left = 0
++    city.mission.victory_message_shown = false
++    city.victory.state = 1
++    emit event_show_window { id: "window_victory_dialog" }
++    __test_pump_frames(5)
++    if (!__ui_window_is("window_victory_dialog")) {
++        __log_info_native("[test:185] FAIL: expected window_victory_dialog for rank 2 continue check")
++        __test_signal_ready()
++        return
++    }
++    __test_mouse_click(vd_x + 32 + 240, vd_y + 144 + 10)
++    __test_pump_frames(5)
++    if (!__ui_window_is("window_city") || !scenario.has_won || scenario.continue_months_left != 24) {
++        __log_info_native("[test:185] FAIL: btn_continue_2 did not continue governing (city=" + __ui_window_is("window_city") + " has_won=" + scenario.has_won + " months=" + scenario.continue_months_left + ")")
++        __test_signal_ready()
++        return
++    }
++
++    game.paused = false
++    __log_marker("victory_dialog_proceed_ok")
++    __test185_ok = true
++    __test_signal_ready()
++}
++
++function check_valid() {
++    if (!__test185_ok) {
++        __log_info_native("[test:185] completion flag was not preserved")
++        return false
++    }
++    if (!__test_find_inlog("[test-marker] victory_dialog_proceed_ok")) {
++        __log_info_native("[test:185] missing completion marker")
++        return false
++    }
++    return true
++}

@@ -1,37 +1,50 @@
 diff --git a/cmake/BuildSDL2.cmake b/cmake/BuildSDL2.cmake
-index ce9f8eef5..57aac3f6f 100644
+index ce9f8eef5..57d0f8cab 100644
 --- a/cmake/BuildSDL2.cmake
 +++ b/cmake/BuildSDL2.cmake
-@@ -13,6 +13,28 @@ file(MAKE_DIRECTORY ${SDL2_BUILD_DIR})
+@@ -13,6 +13,31 @@ file(MAKE_DIRECTORY ${SDL2_BUILD_DIR})
  file(MAKE_DIRECTORY ${SDL2_INSTALL_DIR})
  file(MAKE_DIRECTORY ${SDL2_INSTALL_DIR}/include)
  
 +# iOS: give the Apple Pencil a distinct SDL touch device so the game can tell
 +# stylus touches apart from fingers (G5 Pencil shell). SDL2 reports stylus
 +# touches on the same direct-touch device as fingers, so tag them with a
-+# dedicated touchId.
++# dedicated touchId. Guard the rewrite so re-configuring against a shared SDL2
++# source tree (for example device then simulator) stays idempotent.
 +if(SDL2_ADDITIONAL_CMAKE_ARGS MATCHES "iOS")
 +    set(SDL2_UIKIT_VIEW "${SDL2_SOURCE_DIR}/src/video/uikit/SDL_uikitview.m")
 +    file(READ "${SDL2_UIKIT_VIEW}" SDL2_UIKIT_VIEW_CONTENT)
-+    string(REPLACE
-+        "    SDL_TouchID directTouchId;\n    SDL_TouchID indirectTouchId;\n"
-+        "    SDL_TouchID directTouchId;\n    SDL_TouchID indirectTouchId;\n    SDL_TouchID stylusTouchId;\n"
-+        SDL2_UIKIT_VIEW_CONTENT "${SDL2_UIKIT_VIEW_CONTENT}")
-+    string(REPLACE
-+        "        directTouchId = 1;\n        indirectTouchId = 2;\n"
-+        "        directTouchId = 1;\n        indirectTouchId = 2;\n        stylusTouchId = 0x4748454E43494C31ULL; /* 'PENCIL1' */\n"
-+        SDL2_UIKIT_VIEW_CONTENT "${SDL2_UIKIT_VIEW_CONTENT}")
-+    string(REPLACE
-+        "SDL_TouchID touchId = [self touchIdForType:touchType];"
-+        "SDL_TouchID touchId = (touch.type == UITouchTypeStylus) ? stylusTouchId : [self touchIdForType:touchType];"
-+        SDL2_UIKIT_VIEW_CONTENT "${SDL2_UIKIT_VIEW_CONTENT}")
-+    file(WRITE "${SDL2_UIKIT_VIEW}" "${SDL2_UIKIT_VIEW_CONTENT}")
++    if(NOT SDL2_UIKIT_VIEW_CONTENT MATCHES "stylusTouchId")
++        string(REPLACE
++            "    SDL_TouchID directTouchId;\n    SDL_TouchID indirectTouchId;\n"
++            "    SDL_TouchID directTouchId;\n    SDL_TouchID indirectTouchId;\n    SDL_TouchID stylusTouchId;\n"
++            SDL2_UIKIT_VIEW_CONTENT "${SDL2_UIKIT_VIEW_CONTENT}")
++        string(REPLACE
++            "        directTouchId = 1;\n        indirectTouchId = 2;\n"
++            "        directTouchId = 1;\n        indirectTouchId = 2;\n        stylusTouchId = 0x4748454E43494C31ULL; /* 'PENCIL1' */\n"
++            SDL2_UIKIT_VIEW_CONTENT "${SDL2_UIKIT_VIEW_CONTENT}")
++        string(REPLACE
++            "SDL_TouchID touchId = [self touchIdForType:touchType];"
++            "SDL_TouchID touchId = (touch.type == UITouchTypeStylus) ? stylusTouchId : [self touchIdForType:touchType];"
++            SDL2_UIKIT_VIEW_CONTENT "${SDL2_UIKIT_VIEW_CONTENT}")
++        file(WRITE "${SDL2_UIKIT_VIEW}" "${SDL2_UIKIT_VIEW_CONTENT}")
++    endif()
 +endif()
 +
  set(SDL2_CMAKE_ARGS
      -DCMAKE_INSTALL_PREFIX=${SDL2_INSTALL_DIR}
      -DSDL_SHARED=OFF
-@@ -236,4 +258,3 @@ else()
+@@ -116,6 +141,9 @@ else()
+         OUTPUT_VARIABLE BUILD_OUTPUT
+         ERROR_VARIABLE BUILD_ERROR
+     )
++    if(NOT BUILD_RESULT EQUAL 0)
++        message(FATAL_ERROR "SDL2: Build failed with exit code ${BUILD_RESULT}:\n${BUILD_OUTPUT}\n${BUILD_ERROR}")
++    endif()
+     
+     message(STATUS "Installing SDL2...")
+     execute_process(
+@@ -236,4 +264,3 @@ else()
  endif()
  
  message(STATUS "SDL2 build completed successfully")
@@ -154,10 +167,10 @@ index 2d7f573da..484704935 100644
 \ No newline at end of file
 +void touch_cycle_mode();
 diff --git a/src/platform/platform_ios.cpp b/src/platform/platform_ios.cpp
-index 6546a3eb6..ad363751b 100644
+index 719e68d85..990bc7437 100644
 --- a/src/platform/platform_ios.cpp
 +++ b/src/platform/platform_ios.cpp
-@@ -57,6 +57,8 @@ void platform_run_init_callback() {
+@@ -60,6 +60,8 @@ void platform_run_init_callback() {
  }
  
  void platform_run_per_frame_callback() {
